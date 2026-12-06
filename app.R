@@ -4,6 +4,70 @@ library(shiny)
 # Macro-Analysis Scan Planner
 # ============================================================
 
+# ============================================================
+# HELPER FUNCTION:
+# Slider with accompanying numeric input
+# ============================================================
+
+slider_with_numeric <- function(
+                inputId,
+                label,
+                min,
+                max,
+                value,
+                step
+) {
+        
+        div(
+                tags$label(
+                        label,
+                        `for` = paste0(inputId, "_num")
+                ),
+                
+                div(
+                        style = paste0(
+                                "display: flex;",
+                                "align-items: center;",
+                                "gap: 10px;",
+                                "margin-bottom: 15px;"
+                        ),
+                        
+                        div(
+                                style = "flex: 1; min-width: 0;",
+                                
+                                sliderInput(
+                                        inputId = inputId,
+                                        label = NULL,
+                                        min = min,
+                                        max = max,
+                                        value = value,
+                                        step = step,
+                                        width = "100%"
+                                )
+                        ),
+                        
+                        div(
+                                style = "flex: 0 0 85px;",
+                                
+                                numericInput(
+                                        inputId = paste0(inputId, "_num"),
+                                        label = NULL,
+                                        value = value,
+                                        min = min,
+                                        max = max,
+                                        step = step,
+                                        width = "100%"
+                                )
+                        )
+                )
+        )
+}
+
+
+# ============================================================
+# USER INTERFACE
+# ============================================================
+
 ui <- fluidPage(
         
         titlePanel(
@@ -22,8 +86,7 @@ ui <- fluidPage(
                         
                         h5(
                                 "Use the sliders below to set the parameters of your analysis; ",
-                                "for parameter fine-tuning, use left/right arrow keys on a computer keyboard, ",
-                                "or zoom in on a touchscreen device."
+                                "for parameter fine-tuning, use the numeric input boxes next to the sliders."
                         )
                 )
         ),
@@ -38,7 +101,7 @@ ui <- fluidPage(
                         
                         h2("Painting dimensions"),
                         
-                        sliderInput(
+                        slider_with_numeric(
                                 "Select_x",
                                 "Height (mm)",
                                 min = 0,
@@ -47,7 +110,7 @@ ui <- fluidPage(
                                 value = 1
                         ),
                         
-                        sliderInput(
+                        slider_with_numeric(
                                 "Select_y",
                                 "Width (mm)",
                                 min = 0,
@@ -60,7 +123,7 @@ ui <- fluidPage(
                         
                         h2("Scanner dimensions"),
                         
-                        sliderInput(
+                        slider_with_numeric(
                                 "Scanner_y",
                                 "Height (mm)",
                                 min = 0,
@@ -69,7 +132,7 @@ ui <- fluidPage(
                                 value = 450
                         ),
                         
-                        sliderInput(
+                        slider_with_numeric(
                                 "Scanner_x",
                                 "Width (mm)",
                                 min = 0,
@@ -82,16 +145,16 @@ ui <- fluidPage(
                         
                         h2("Acquisition"),
                         
-                        sliderInput(
+                        slider_with_numeric(
                                 "Select_r",
                                 "Resolution (mm)",
                                 min = 0,
                                 max = 5,
-                                step = 0.1,
+                                step = 0.01,
                                 value = 0.1
                         ),
                         
-                        sliderInput(
+                        slider_with_numeric(
                                 "Select_t",
                                 "Acquisition time per point (s)",
                                 min = 0,
@@ -100,7 +163,7 @@ ui <- fluidPage(
                                 value = 0.04
                         ),
                         
-                        sliderInput(
+                        slider_with_numeric(
                                 "Select_o",
                                 "Overhead per point (s)",
                                 min = 0,
@@ -109,7 +172,7 @@ ui <- fluidPage(
                                 value = 0
                         ),
                         
-                        sliderInput(
+                        slider_with_numeric(
                                 "Overlap",
                                 "Overlap between scans (mm)",
                                 min = 0,
@@ -167,6 +230,7 @@ ui <- fluidPage(
         )
 )
 
+
 # ============================================================
 # SERVER
 # ============================================================
@@ -174,11 +238,271 @@ ui <- fluidPage(
 server <- function(input, output, session) {
         
         # ==========================================================
+        # SYNCHRONISED PARAMETER VALUES
+        # ==========================================================
+        
+        values <- reactiveValues(
+                Select_x = 1,
+                Select_y = 1,
+                Scanner_y = 450,
+                Scanner_x = 600,
+                Select_r = 0.1,
+                Select_t = 0.04,
+                Select_o = 0,
+                Overlap = 0
+        )
+        
+        
+        # ==========================================================
+        # FUNCTION:
+        # Check whether a numeric input is valid
+        # ==========================================================
+        
+        valid_number <- function(x) {
+                
+                is.numeric(x) &&
+                        length(x) == 1 &&
+                        !is.na(x) &&
+                        is.finite(x)
+        }
+        
+        
+        # ==========================================================
+        # FUNCTION:
+        # Compare two numeric values
+        # ==========================================================
+        
+        same_value <- function(x, y) {
+                
+                valid_number(x) &&
+                        valid_number(y) &&
+                        abs(x - y) < 1e-10
+        }
+        
+        
+        # ==========================================================
+        # FUNCTION:
+        # Synchronise slider and numeric input
+        # ==========================================================
+        
+        synchronise_inputs <- function(id, min, max, step) {
+                
+                force(id)
+                force(min)
+                force(max)
+                force(step)
+                
+                numeric_id <- paste0(id, "_num")
+                
+                # --------------------------------------------------
+                # Validate and apply a new parameter value
+                # --------------------------------------------------
+                
+                apply_value <- function(new_value) {
+                        
+                        # Retain the last valid value while the
+                        # numeric input box is empty or invalid.
+                        
+                        if (!valid_number(new_value)) {
+                                return(invisible(NULL))
+                        }
+                        
+                        # Determine the permitted maximum.
+                        
+                        upper_limit <- max
+                        
+                        if (id == "Overlap") {
+                                
+                                upper_limit <- base::min(
+                                        max,
+                                        isolate(values$Scanner_x) - 1,
+                                        isolate(values$Scanner_y) - 1
+                                )
+                        }
+                        
+                        # Constrain the value to its valid range.
+                        
+                        new_value <- base::max(
+                                min,
+                                base::min(
+                                        upper_limit,
+                                        new_value
+                                )
+                        )
+                        
+                        # Round to the permitted step size.
+                        
+                        new_value <- round(
+                                min +
+                                        round(
+                                                (new_value - min) / step
+                                        ) * step,
+                                10
+                        )
+                        
+                        new_value <- base::max(
+                                min,
+                                base::min(
+                                        upper_limit,
+                                        new_value
+                                )
+                        )
+                        
+                        # Update the shared parameter value.
+                        
+                        if (!same_value(
+                                isolate(values[[id]]),
+                                new_value
+                        )) {
+                                
+                                values[[id]] <- new_value
+                        }
+                        
+                        # Update the slider if necessary.
+                        
+                        if (!same_value(
+                                isolate(input[[id]]),
+                                new_value
+                        )) {
+                                
+                                updateSliderInput(
+                                        session,
+                                        inputId = id,
+                                        value = new_value
+                                )
+                        }
+                        
+                        # Update the numeric input if necessary.
+                        
+                        if (!same_value(
+                                isolate(input[[numeric_id]]),
+                                new_value
+                        )) {
+                                
+                                updateNumericInput(
+                                        session,
+                                        inputId = numeric_id,
+                                        value = new_value
+                                )
+                        }
+                        
+                        invisible(NULL)
+                }
+                
+                # --------------------------------------------------
+                # Slider -> numeric input
+                # --------------------------------------------------
+                
+                observeEvent(
+                        input[[id]],
+                        {
+                                apply_value(input[[id]])
+                        },
+                        ignoreInit = TRUE,
+                        priority = 100
+                )
+                
+                # --------------------------------------------------
+                # Numeric input -> slider
+                # --------------------------------------------------
+                
+                observeEvent(
+                        input[[numeric_id]],
+                        {
+                                apply_value(input[[numeric_id]])
+                        },
+                        ignoreInit = TRUE,
+                        priority = 100
+                )
+        }
+        
+        
+        # ==========================================================
+        # SYNCHRONISE ALL EIGHT INPUT PAIRS
+        # ==========================================================
+        
+        synchronise_inputs(
+                "Select_x", 1, 3000, 1
+        )
+        
+        synchronise_inputs(
+                "Select_y", 1, 3000, 1
+        )
+        
+        synchronise_inputs(
+                "Scanner_y", 1, 2000, 1
+        )
+        
+        synchronise_inputs(
+                "Scanner_x", 1, 2000, 1
+        )
+        
+        synchronise_inputs(
+                "Select_r", 0.01, 5, 0.01
+        )
+        
+        synchronise_inputs(
+                "Select_t", 0, 10, 0.01
+        )
+        
+        synchronise_inputs(
+                "Select_o", 0, 5, 0.01
+        )
+        
+        synchronise_inputs(
+                "Overlap", 0, 500, 1
+        )
+        
+        
+        # ==========================================================
+        # PREVENT INVALID OVERLAP
+        # ==========================================================
+        
+        observeEvent(
+                list(
+                        values$Scanner_x,
+                        values$Scanner_y
+                ),
+                {
+                        maximum_overlap <- min(
+                                500,
+                                values$Scanner_x - 1,
+                                values$Scanner_y - 1
+                        )
+                        
+                        if (values$Overlap > maximum_overlap) {
+                                
+                                values$Overlap <- maximum_overlap
+                                
+                                updateSliderInput(
+                                        session,
+                                        "Overlap",
+                                        value = maximum_overlap
+                                )
+                                
+                                updateNumericInput(
+                                        session,
+                                        "Overlap_num",
+                                        value = maximum_overlap
+                                )
+                        }
+                },
+                priority = 200
+        )
+        
+        
+        # ==========================================================
         # FUNCTION:
         # Format seconds as hh:mm:ss
         # ==========================================================
         
         format_time <- function(total_seconds) {
+                
+                if (!is.finite(total_seconds) ||
+                    total_seconds < 0) {
+                        
+                        return("Invalid estimate")
+                }
                 
                 hours <- floor(total_seconds / 3600)
                 
@@ -191,6 +515,7 @@ server <- function(input, output, session) {
                 )
                 
                 # Deal with rounding to 60 seconds
+                
                 if (seconds == 60) {
                         seconds <- 0
                         minutes <- minutes + 1
@@ -201,8 +526,11 @@ server <- function(input, output, session) {
                         hours <- hours + 1
                 }
                 
+                # Floating-point formatting prevents integer
+                # overflow for very long acquisition times.
+                
                 sprintf(
-                        "%02d:%02d:%02d",
+                        "%02.0f:%02.0f:%02.0f",
                         hours,
                         minutes,
                         seconds
@@ -224,16 +552,25 @@ server <- function(input, output, session) {
         ) {
                 
                 # Effective movement between scans
+                
                 step_x <- scanner_x - overlap
                 step_y <- scanner_y - overlap
                 
                 # Number of scans in each direction
-                n_x <- ceiling(
-                        (painting_x - overlap) / step_x
+                # At least one scan is required.
+                
+                n_x <- max(
+                        1,
+                        ceiling(
+                                (painting_x - overlap) / step_x
+                        )
                 )
                 
-                n_y <- ceiling(
-                        (painting_y - overlap) / step_y
+                n_y <- max(
+                        1,
+                        ceiling(
+                                (painting_y - overlap) / step_y
+                        )
                 )
                 
                 n_scans <- n_x * n_y
@@ -267,7 +604,7 @@ server <- function(input, output, session) {
                 # --------------------------------------------------------
                 # Areas where horizontal AND vertical overlap intersect
                 #
-                # These have been counted twice above, so subtract them.
+                # Original intersection calculation retained.
                 # --------------------------------------------------------
                 
                 double_overlap_area <-
@@ -318,13 +655,13 @@ server <- function(input, output, session) {
         
         scan_layout <- reactive({
                 
-                painting_height <- input$Select_x
-                painting_width <- input$Select_y
+                painting_height <- values$Select_x
+                painting_width <- values$Select_y
                 
-                scanner_x <- input$Scanner_x
-                scanner_y <- input$Scanner_y
+                scanner_x <- values$Scanner_x
+                scanner_y <- values$Scanner_y
                 
-                overlap <- input$Overlap
+                overlap <- values$Overlap
                 
                 validate(
                         need(
@@ -384,6 +721,24 @@ server <- function(input, output, session) {
                 
                 
                 # --------------------------------------------------------
+                # Prevent physically invalid acquisition estimates
+                # without changing the original overlap formula.
+                # --------------------------------------------------------
+                
+                validate(
+                        need(
+                                orientation1$additional_area >= 0 &&
+                                        orientation2$additional_area >= 0,
+                                paste(
+                                        "The original overlap formula produces",
+                                        "an invalid acquired area.",
+                                        "Please reduce the overlap."
+                                )
+                        )
+                )
+                
+                
+                # --------------------------------------------------------
                 # Determine recommended orientation
                 # --------------------------------------------------------
                 
@@ -391,7 +746,7 @@ server <- function(input, output, session) {
                         
                         best <- orientation1
                         best_orientation <- paste0(
-                                "Long side → ",
+                                "Long side \u2192 ",
                                 scanner_x,
                                 " mm scanner side"
                         )
@@ -402,7 +757,7 @@ server <- function(input, output, session) {
                         
                         best <- orientation2
                         best_orientation <- paste0(
-                                "Short side → ",
+                                "Short side \u2192 ",
                                 scanner_x,
                                 " mm scanner side"
                         )
@@ -421,7 +776,7 @@ server <- function(input, output, session) {
                                 best_orientation <- paste0(
                                         "Both orientations require ",
                                         orientation1$n_scans,
-                                        " scans; long side → ",
+                                        " scans; long side \u2192 ",
                                         scanner_x,
                                         " mm is preferred"
                                 )
@@ -434,7 +789,7 @@ server <- function(input, output, session) {
                                 best_orientation <- paste0(
                                         "Both orientations require ",
                                         orientation2$n_scans,
-                                        " scans; short side → ",
+                                        " scans; short side \u2192 ",
                                         scanner_x,
                                         " mm is preferred"
                                 )
@@ -475,42 +830,57 @@ server <- function(input, output, session) {
                 
                 layout <- scan_layout()
                 
-                resolution <- input$Select_r
+                resolution <- values$Select_r
+                
+                validate(
+                        need(
+                                resolution > 0,
+                                "Resolution must be greater than zero."
+                        )
+                )
                 
                 # Points per square mm
+                
                 points_per_mm2 <-
                         1 / resolution^2
                 
                 # Original painting area
+                
                 painting_area <-
                         layout$painting_height *
                         layout$painting_width
                 
                 # Original number of points
+                
                 painting_points <-
                         painting_area *
                         points_per_mm2
                 
                 # Additional area caused by overlap
+                
                 additional_area <-
                         layout$best$additional_area
                 
                 # Total area actually acquired
+                
                 acquired_area <-
                         painting_area +
                         additional_area
                 
                 # Total acquired points
+                
                 acquired_points <-
                         acquired_area *
                         points_per_mm2
                 
                 # Acquisition + overhead per point
+                
                 time_per_point <-
-                        input$Select_t +
-                        input$Select_o
+                        values$Select_t +
+                        values$Select_o
                 
                 # Total time
+                
                 total_seconds <-
                         acquired_points *
                         time_per_point
@@ -580,59 +950,59 @@ server <- function(input, output, session) {
                         
                         Orientation = c(
                                 paste0(
-                                        "Long side → ",
+                                        "Long side \u2192 ",
                                         layout$scanner_x,
                                         " mm"
                                 ),
                                 paste0(
-                                        "Short side → ",
+                                        "Short side \u2192 ",
                                         layout$scanner_x,
                                         " mm"
                                 )
                         ),
                         
                         `Scans X` = c(
-                                as.integer(layout$orientation1$n_x),
-                                as.integer(layout$orientation2$n_x)
+                                layout$orientation1$n_x,
+                                layout$orientation2$n_x
                         ),
                         
                         `Scans Y` = c(
-                                as.integer(layout$orientation1$n_y),
-                                as.integer(layout$orientation2$n_y)
+                                layout$orientation1$n_y,
+                                layout$orientation2$n_y
                         ),
                         
                         `Total scans` = c(
-                                as.integer(layout$orientation1$n_scans),
-                                as.integer(layout$orientation2$n_scans)
+                                layout$orientation1$n_scans,
+                                layout$orientation2$n_scans
                         ),
                         
-                        `Acquired area (mm²)` = c(
-                                as.integer(round(layout$orientation1$area)),
-                                as.integer(round(layout$orientation2$area))
+                        "Acquired area (mm\u00b2)" = c(
+                                round(layout$orientation1$area),
+                                round(layout$orientation2$area)
                         ),
                         
                         `Acquired points` = c(
-                                as.integer(round(
+                                round(
                                         layout$orientation1$area *
-                                                (1 / input$Select_r^2)
-                                )),
-                                as.integer(round(
+                                                (1 / values$Select_r^2)
+                                ),
+                                round(
                                         layout$orientation2$area *
-                                                (1 / input$Select_r^2)
-                                ))
+                                                (1 / values$Select_r^2)
+                                )
                         ),
                         
                         `Total acquisition time` = c(
                                 format_time(
                                         layout$orientation1$area *
-                                                (1 / input$Select_r^2) *
-                                                (input$Select_t + input$Select_o)
+                                                (1 / values$Select_r^2) *
+                                                (values$Select_t + values$Select_o)
                                 ),
                                 
                                 format_time(
                                         layout$orientation2$area *
-                                                (1 / input$Select_r^2) *
-                                                (input$Select_t + input$Select_o)
+                                                (1 / values$Select_r^2) *
+                                                (values$Select_t + values$Select_o)
                                 )
                         ),
                         
@@ -642,7 +1012,8 @@ server <- function(input, output, session) {
         },
         striped = TRUE,
         bordered = TRUE,
-        hover = TRUE
+        hover = TRUE,
+        digits = 0
         )
         
         
@@ -661,7 +1032,7 @@ server <- function(input, output, session) {
                                 "Painting area",
                                 "Scanner area",
                                 "Resolution",
-                                "Points per mm²",
+                                "Points per mm\u00b2",
                                 "Time per point",
                                 "Overlap"
                         ),
@@ -674,7 +1045,7 @@ server <- function(input, output, session) {
                                                 big.mark = ",",
                                                 scientific = FALSE
                                         ),
-                                        " mm²"
+                                        " mm\u00b2"
                                 ),
                                 
                                 paste0(
@@ -686,11 +1057,11 @@ server <- function(input, output, session) {
                                                 big.mark = ",",
                                                 scientific = FALSE
                                         ),
-                                        " mm²"
+                                        " mm\u00b2"
                                 ),
                                 
                                 paste0(
-                                        input$Select_r,
+                                        values$Select_r,
                                         " mm"
                                 ),
                                 
@@ -731,38 +1102,8 @@ server <- function(input, output, session) {
                 
                 acq <- acquisition()
                 
-                total_seconds <- acq$total_seconds
-                
-                hours <- floor(
-                        total_seconds / 3600
-                )
-                
-                minutes <- floor(
-                        (total_seconds %% 3600) / 60
-                )
-                
-                seconds <- round(
-                        total_seconds %% 60
-                )
-                
-                # Deal with rounding to 60 seconds
-                if (seconds == 60) {
-                        
-                        seconds <- 0
-                        minutes <- minutes + 1
-                }
-                
-                if (minutes == 60) {
-                        
-                        minutes <- 0
-                        hours <- hours + 1
-                }
-                
-                sprintf(
-                        "%02d:%02d:%02d",
-                        hours,
-                        minutes,
-                        seconds
+                format_time(
+                        acq$total_seconds
                 )
         })
         
@@ -779,22 +1120,21 @@ server <- function(input, output, session) {
                         "Estimated time = ",
                         format(
                                 round(acq$acquired_points),
-                                big.mark = ","
+                                big.mark = ",",
+                                scientific = FALSE
                         ),
-                        " points × (",
-                        input$Select_t,
+                        " points \u00d7 (",
+                        values$Select_t,
                         " s acquisition + ",
-                        input$Select_o,
+                        values$Select_o,
                         " s overhead) per point."
                 )
         })
 }
 
+
 # ============================================================
 # RUN APP
 # ============================================================
 
-shinyApp(
-        ui = ui,
-        server = server
-)
+shinyApp(ui = ui, server = server)
