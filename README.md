@@ -60,3 +60,8 @@ ScanPlanner is intended for planning macro-scale analytical measurements, includ
 ## Limitations
 
 Acquisition times are estimates based on the selected parameters and the implemented overlap-area model. Actual acquisition times may vary depending on instrument-specific factors and scanning conditions.
+
+## License
+
+ScanPlanner is released under the MIT License.
+See the [LICENSE](LICENSE) file for details.
