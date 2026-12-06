@@ -1,0 +1,10 @@
+name: Scan_planner_app
+title: Scan_planner_app
+username: gianluca-pastorelli
+account: gianluca-pastorelli
+server: shinyapps.io
+hostUrl: https://api.shinyapps.io/v1
+appId: 17723779
+bundleId: 12438480
+url: https://gianluca-pastorelli.shinyapps.io/Scan_planner_app/
+version: 1
